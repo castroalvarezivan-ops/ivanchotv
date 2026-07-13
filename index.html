@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mi TV Mundial</title>
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+    <style>
+        body {
+            margin: 0;
+            background-color: #141414;
+            color: white;
+            font-family: 'Segoe UI', Arial, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+        }
+        h1 {
+            color: #E50914;
+            margin-bottom: 5px;
+        }
+        .controles {
+            margin-bottom: 20px;
+            display: flex;
+            gap: 15px;
+            align-items: center;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+        select {
+            background-color: #333;
+            color: white;
+            border: 1px solid #555;
+            padding: 10px 15px;
+            font-size: 1rem;
+            border-radius: 6px;
+            cursor: pointer;
+            outline: none;
+        }
+        select:focus {
+            border-color: #E50914;
+        }
+        #estado {
+            color: #aaa;
+            margin: 0;
+            font-size: 0.95rem;
+        }
+        .reproductor-container {
+            width: 100%;
+            max-width: 850px;
+            background: black;
+            border-radius: 8px;
+            overflow: hidden;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.7);
+        }
+        video {
+            width: 100%;
+            aspect-ratio: 16/9;
+            display: block;
+        }
+        .grid-canales {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+            gap: 12px;
+            width: 100%;
+            max-width: 850px;
+            margin-top: 25px;
+            max-height: 250px;
+            overflow-y: auto;
+            padding-right: 5px;
+        }
+        .boton-canal {
+            background-color: #222;
+            color: #ddd;
+            border: 1px solid #444;
+            padding: 12px;
+            font-size: 0.9rem;
+            font-weight: bold;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        .boton-canal:hover, .boton-canal:focus {
+            background-color: #E50914;
+            color: white;
+            border-color: #E50914;
+            transform: scale(1.03);
+            outline: none;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Televisión Mundial en Vivo</h1>
+    
+    <div class="controles">
+        <!-- Selector de Países (puedes añadir más usando sus códigos de país de 2 letras) -->
+        <select id="selectorPais" onchange="cambiarPais()">
+            <option value="co">Colombia 🇨🇴</option>
+            <option value="es">España 🇪🇸</option>
+            <option value="us">Estados Unidos 🇺🇸</option>
+            <option value="mx">México 🇲🇽</option>
+            <option value="ar">Argentina 🇦🇷</option>
+            <option value="ve">Venezuela 🇻🇪</option>
+            <option value="it">Italia 🇮🇹</option>
+            <option value="fr">Francia 🇫🇷</option>
+            <option value="br">Brasil 🇧🇷</option>
+        </select>
+        <p id="estado">🔄 Cargando señales...</p>
+    </div>
+
+    <!-- Reproductor -->
+    <div class="reproductor-container">
+        <video id="video" controls autoplay muted></video>
+    </div>
+
+    <!-- Los canales aparecerán aquí -->
+    <div class="grid-canales" id="listaCanales"></div>
+
+    <script>
+        const video = document.getElementById('video');
+        const estado = document.getElementById('estado');
+        const listaContenedor = document.getElementById('listaCanales');
+        const selectorPais = document.getElementById('selectorPais');
+
+        let hlsInstancia = null;
+
+        function cambiarCanal(url) {
+            // Si ya hay un video cargado por HLS, lo destruimos para liberar memoria antes de cargar el nuevo
+            if (hlsInstancia) {
+                hlsInstancia.destroy();
+                hlsInstancia = null;
+            }
+
+            if (Hls.isSupported()) {
+                hlsInstancia = new Hls();
+                hlsInstancia.loadSource(url);
+                hlsInstancia.attachMedia(video);
+                hlsInstancia.on(Hls.Events.MANIFEST_PARSED, () => video.play());
+            } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+                video.src = url;
+                video.addEventListener('canplay', () => video.play());
+            }
+        }
+
+        async function cargarCanalesPorPais(codigoPais) {
+            estado.innerText = "🔄 Cargando canales...";
+            listaContenedor.innerHTML = ""; // Limpiamos los canales del país anterior
+            
+            // Construimos la URL en base al país seleccionado
+            const urlM3U = `https://iptv-org.github.io/iptv/countries/${codigoPais}.m3u`;
+
+            try {
+                const respuesta = await fetch(urlM3U);
+                if (!respuesta.ok) throw new Error("No se pudo obtener la lista");
+                
+                const texto = await respuesta.text();
+                const lineas = texto.split('\n');
+                
+                let canalActual = null;
+                let canalesEncontrados = 0;
+
+                for (let i = 0; i < lineas.length; i++) {
+                    const linea = lineas[i].strip ? lineas[i].strip() : lineas[i].trim();
+                    
+                    if (linea.startsWith('#EXTINF')) {
+                        const partes = linea.split(',');
+                        const nombre = partes[partes.length - 1].trim();
+                        canalActual = { nombre: nombre };
+                    } else if (linea && !linea.startsWith('#') && canalActual) {
+                        canalActual.enlace = linea;
+                        
+                        const boton = document.createElement('button');
+                        boton.className = 'boton-canal';
+                        boton.innerText = canalActual.nombre;
+                        
+                        const urlCanal = canalActual.enlace;
+                        boton.onclick = () => cambiarCanal(urlCanal);
+                        
+                        listaContenedor.appendChild(boton);
+                        
+                        // Si es el primer canal del nuevo país, lo ponemos a reproducir
+                        if (canalesEncontrados === 0) {
+                            cambiarCanal(urlCanal);
+                        }
+                        
+                        canalesEncontrados++;
+                        canalActual = null;
+                    }
+                }
+
+                estado.innerText = `✅ ¡Listo! Se cargaron ${canalesEncontrados} canales de este país.`;
+            } catch (error) {
+                console.error(error);
+                estado.innerText = "❌ Este país no tiene canales activos o el servidor falló.";
+            }
+        }
+
+        function cambiarPais() {
+            const paisSeleccionado = selectorPais.value;
+            cargarCanalesPorPais(paisSeleccionado);
+        }
+
+        // Cargamos por defecto Colombia al iniciar
+        window.onload = () => {
+            cargarCanalesPorPais('co');
+        };
+    </script>
+</body>
+</html>
